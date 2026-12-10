@@ -52,7 +52,13 @@ def cv_transition(dt: float) -> np.ndarray:
     ``x_{k+1} = F x_k`` với ``x = [x, y, vx, vy]``.
     """
     # BEGIN TODO 1
-    raise NotImplementedError("TODO 1 chưa làm")
+    F = np.asarray(
+        [[1, 0, dt, 0],
+         [0, 1, 0, dt],
+         [0, 0, 1, 0],
+         [0, 0, 0, 1]]
+    )
+    return F
     # END TODO 1
 
 
@@ -64,7 +70,15 @@ def process_noise(dt: float, sigma_a: float) -> np.ndarray:
     khối vận tốc ``q dt²``; hai trục x, y độc lập. Q phải đối xứng và nửa xác định dương.
     """
     # BEGIN TODO 1
-    raise NotImplementedError("TODO 1 chưa làm")
+
+    deltas = np.asarray([
+        [dt**4 / 4, 0, dt**3 / 2, 0],
+        [0, dt**4 / 4, 0, dt**3 / 2],
+        [dt**3 / 2, 0, dt**2, 0],
+        [0, dt**3 / 2, 0, dt**2]
+    ])
+    Q = sigma_a**2 * deltas
+    return Q
     # END TODO 1
 
 
@@ -77,14 +91,52 @@ def h_polar(x4, ego, m: int = 3) -> np.ndarray:
         hướng xe ego (đã gói về ``[-pi, pi)``), ``range_rate`` vận tốc tương đối chiếu lên đường ngắm.
     """
     # BEGIN TODO 2
-    raise NotImplementedError("TODO 2 chưa làm")
+    x, y, vx, vy = x4
+    ex, ey, eyaw, evx, evy = ego
+
+    dx = x - ex
+    dy = y - ey
+
+    r = np.sqrt(dx**2 + dy**2)
+    bearing = np.arctan2(dy, dx) - eyaw
+    bearing = (bearing + np.pi) % (2*np.pi) - np.pi
+
+    dvx = vx - evx
+    dvy = vy - evy
+
+    range_rate = (dx*dvx + dy*dvy) / np.sqrt(dx**2 + dy**2)
+    
+    return np.array([r, bearing, range_rate])[:m]
+
     # END TODO 2
 
 
 def H_polar(x4, ego, m: int = 3) -> np.ndarray:
     """Jacobian ``∂h/∂x`` (m×4) của :func:`h_polar` tại ``x4`` (đạo hàm giải tích, không sai phân)."""
     # BEGIN TODO 2
-    raise NotImplementedError("TODO 2 chưa làm")
+    x, y, vx, vy = x4
+    ex, ey, eyaw, evx, evy = ego
+
+    dx = x - ex
+    dy = y - ey
+
+    dvx = vx - evx
+    dvy = vy - evy
+
+    r = max(np.hypot(dx, dy), 1e-6)
+    s = dx * dvx + dy * dvy
+
+    H = np.array([
+        [dx/r, dy/r, 0, 0],
+        [-dy/r**2, dx/r**2, 0, 0],
+
+        [dvx/r - s*dx/r**3,
+         dvy/r - s*dy/r**3,
+         dx/r,
+         dy/r]
+    ])
+
+    return H[:m, :]
     # END TODO 2
 
 
@@ -105,7 +157,34 @@ def joseph_update(x, P, z, z_hat, H, R, angle_index=1):
         (đã gói góc) và hiệp phương sai innovation ``S = H P Hᵀ + R``. ``P_new`` phải đối xứng.
     """
     # BEGIN TODO 2
-    raise NotImplementedError("TODO 2 chưa làm")
+    # 1. Innovation
+    nu = np.asarray(z) - np.asarray(z_hat)
+
+    # 2. Angle normalization
+    if angle_index is not None:
+        nu[angle_index] = (
+            nu[angle_index] + np.pi
+        ) % (2 * np.pi) - np.pi
+
+    # 3. Innovation covariance
+    S = H @ P @ H.T + R
+
+    # 4. Kalman gain
+    K = np.linalg.solve(S.T, (P @ H.T).T).T
+
+    # 5. State update
+    x_new = x + K @ nu
+
+    # 6. Joseph covariance update
+    I = np.eye(len(x))
+    A = I - K @ H
+
+    P_new = A @ P @ A.T + K @ R @ K.T
+
+    # 7. Enforce symmetry
+    P_new = (P_new + P_new.T) / 2
+
+    return x_new, P_new, nu, S
     # END TODO 2
 
 
@@ -113,7 +192,8 @@ def joseph_update(x, P, z, z_hat, H, R, angle_index=1):
 def nis_statistic(nu, S) -> float:
     """Normalised innovation squared ``nuᵀ S⁻¹ nu`` (giải hệ, không nghịch đảo ma trận)."""
     # BEGIN TODO 3
-    raise NotImplementedError("TODO 3 chưa làm")
+    return float(nu.T @ np.linalg.solve(S, nu))
+
     # END TODO 3
 
 
@@ -126,8 +206,28 @@ def nis_consistency(nis, dof: int, alpha: float = 0.05) -> dict:
         giá trị nằm trong ``[lo, hi]``, kỳ vọng ≈ 1 − alpha) và ``n``. Bỏ qua giá trị NaN.
     """
     # BEGIN TODO 3
-    raise NotImplementedError("TODO 3 chưa làm")
-    # END TODO 3
+    nis = np.asarray(nis, dtype=float)
+    nis = nis[~np.isnan(nis)]
+
+    n = len(nis)
+    lo = chi2_ppf(alpha / 2, dof)
+    hi = chi2_ppf(1 - alpha / 2, dof)
+
+    mean = np.mean(nis) if n else np.nan
+
+    frac_inside = (
+        np.mean((nis >= lo) & (nis <= hi))
+        if n else np.nan
+    )
+
+    return {
+        "mean": float(mean),
+        "mean_per_dof": float(mean / dof),
+        "lo": float(lo),
+        "hi": float(hi),
+        "frac_inside": float(frac_inside),
+        "n": n
+    }    # END TODO 3
 
 
 def innovation_whiteness(nu, max_lag: int = 20) -> dict:
@@ -141,7 +241,37 @@ def innovation_whiteness(nu, max_lag: int = 20) -> dict:
         ``n_outside >= 4`` trên 20 lag; tổng quát: ``n_outside >= ceil(0.2 · max_lag)``).
     """
     # BEGIN TODO 3
-    raise NotImplementedError("TODO 3 chưa làm")
+    nu = np.asarray(nu, dtype=float)
+    N = len(nu)
+
+    # Remove the mean
+    e = nu - np.mean(nu)
+
+    # Denominator of autocorrelation
+    denominator = np.sum(e**2)
+
+    # Calculate autocorrelation for each lag
+    rho = np.array([
+        np.sum(e[:-k] * e[k:]) / denominator
+        for k in range(1, max_lag + 1)
+    ])
+
+    # Approximate 95% confidence bound
+    bound = 1.96 / np.sqrt(N)
+
+    # Number of autocorrelations outside the bound
+    n_outside = int(np.sum(np.abs(rho) > bound))
+
+    # Whiteness criterion
+    threshold = int(np.ceil(0.2 * max_lag))
+    white = n_outside < threshold
+
+    return {
+        "rho": rho,
+        "bound": float(bound),
+        "n_outside": n_outside,
+        "white": bool(white)
+    }    
     # END TODO 3
 
 
@@ -159,7 +289,25 @@ def gate_and_associate(cost, gate: float):
         không vuông hoặc rỗng. Dùng ``avsim.assign.hungarian_numpy`` (không cần SciPy).
     """
     # BEGIN TODO 4
-    raise NotImplementedError("TODO 4 chưa làm")
+    cost = np.asarray(cost, dtype=float)
+    n, m = cost.shape
+    if n == 0 or m == 0:
+        return [], list(range(n)), list(range(m))
+
+    # Cặp ngoài gate (kể cả inf) thay bằng chi phí rất lớn nhưng hữu hạn: Hungarian vẫn chạy được,
+    # và cặp ngoài gate không bao giờ rẻ hơn việc ghép thêm một cặp trong gate.
+    valid = np.isfinite(cost) & (cost <= gate)
+    big = (gate + 1.0) * (min(n, m) + 1) + 1.0
+    c = np.where(valid, cost, big)
+
+    rows, cols = hungarian_numpy(c)
+    pairs = [(int(i), int(j)) for i, j in zip(rows, cols) if valid[i, j]]
+
+    matched_t = {i for i, _ in pairs}
+    matched_m = {j for _, j in pairs}
+    unmatched_tracks = [i for i in range(n) if i not in matched_t]
+    unmatched_meas = [j for j in range(m) if j not in matched_m]
+    return pairs, unmatched_tracks, unmatched_meas
     # END TODO 4
 
 
@@ -181,7 +329,33 @@ def estimate_time_offset(run, taus=None) -> dict:
     parabol qua ba điểm quanh cực tiểu.
     """
     # BEGIN TODO 5
-    raise NotImplementedError("TODO 5 chưa làm")
+    if taus is None:
+        taus = np.round(np.arange(13) * 0.05, 10)  # 0, 0.05, …, 0.6
+    taus = np.asarray(taus, dtype=float)
+
+    # Thống kê cho mỗi tau: trung vị NIS/dof (bền với outlier hơn trung bình).
+    score = np.full(len(taus), np.inf)
+    for k, tau in enumerate(taus):
+        v = np.asarray(run(float(tau)), dtype=float)
+        v = v[np.isfinite(v)]
+        if v.size:
+            score[k] = float(np.median(v))
+
+    i = int(np.argmin(score))
+    tau_hat = float(taus[i])
+
+    # Tinh chỉnh parabol qua ba điểm (chỉ khi cực tiểu nằm bên trong lưới).
+    if 0 < i < len(taus) - 1 and np.all(np.isfinite(score[i - 1:i + 2])):
+        x0, x1, x2 = taus[i - 1:i + 2]
+        y0, y1, y2 = score[i - 1:i + 2]
+        denom = (x0 - x1) * (x0 - x2) * (x1 - x2)
+        a = (x2 * (y1 - y0) + x1 * (y0 - y2) + x0 * (y2 - y1)) / denom
+        b = (x2**2 * (y0 - y1) + x1**2 * (y2 - y0) + x0**2 * (y1 - y2)) / denom
+        if a > 0:
+            vertex = -b / (2 * a)
+            tau_hat = float(np.clip(vertex, x0, x2))
+
+    return {"tau": tau_hat, "taus": taus, "score": score}
     # END TODO 5
 
 
@@ -189,7 +363,9 @@ def estimate_time_offset(run, taus=None) -> dict:
 def predict_cv(x4, times=HORIZONS) -> np.ndarray:
     """Dự đoán vận tốc không đổi: vị trí ``(H, 2)`` tại các thời điểm ``times``."""
     # BEGIN TODO 6
-    raise NotImplementedError("TODO 6 chưa làm")
+    x4 = np.asarray(x4, dtype=float)
+    t = np.asarray(times, dtype=float)[:, None]
+    return x4[None, :2] + t * x4[None, 2:4]
     # END TODO 6
 
 
@@ -200,7 +376,15 @@ def estimate_turn_rate(vel_hist, dt: float, window: float = 1.0) -> float:
     Trả 0 khi lịch sử quá ngắn hoặc một trong hai tốc độ < 1 m/s (hướng không xác định).
     """
     # BEGIN TODO 6
-    raise NotImplementedError("TODO 6 chưa làm")
+    v = np.asarray(vel_hist, dtype=float).reshape(-1, 2)
+    k = int(round(window / dt))
+    if k < 1 or len(v) < k + 1:
+        return 0.0
+    a, b = v[-1 - k], v[-1]
+    if np.hypot(*a) < 1.0 or np.hypot(*b) < 1.0:
+        return 0.0
+    dyaw = wrap_angle(math.atan2(b[1], b[0]) - math.atan2(a[1], a[0]))
+    return float(dyaw / (k * dt))
     # END TODO 6
 
 
@@ -214,7 +398,27 @@ def predict_ctrv(x4, omega: float, tau: float = 3.0, times=HORIZONS) -> np.ndarr
         ``(H, 2)`` vị trí.
     """
     # BEGIN TODO 6
-    raise NotImplementedError("TODO 6 chưa làm")
+    x4 = np.asarray(x4, dtype=float)
+    times = np.asarray(times, dtype=float)
+    speed = math.hypot(x4[2], x4[3])
+    yaw0 = math.atan2(x4[3], x4[2])
+
+    def yaw_at(t):
+        if math.isinf(tau):
+            return yaw0 + omega * t
+        return yaw0 + omega * tau * (1.0 - math.exp(-t / tau))
+
+    out = np.zeros((len(times), 2))
+    px, py, t, step = float(x4[0]), float(x4[1]), 0.0, 0.05
+    for i, t_target in enumerate(times):
+        while t < t_target - 1e-12:
+            h = min(step, t_target - t)
+            yaw_mid = yaw_at(t + 0.5 * h)  # điểm giữa
+            px += speed * math.cos(yaw_mid) * h
+            py += speed * math.sin(yaw_mid) * h
+            t += h
+        out[i] = px, py
+    return out
     # END TODO 6
 
 
@@ -238,7 +442,42 @@ def predict_multimodal(x4, road, times=HORIZONS, t_change: float = 3.5, prior=(0
         ``(modes (3, H, 2), prob (3,))`` với ``prob.sum() == 1``.
     """
     # BEGIN TODO 7
-    raise NotImplementedError("TODO 7 chưa làm")
+    x4 = np.asarray(x4, dtype=float)
+    t = np.asarray(times, dtype=float)
+    s0, d0, ryaw = road.project(x4[0], x4[1])
+    c, sn = math.cos(ryaw), math.sin(ryaw)
+    vs = x4[2] * c + x4[3] * sn       # vận tốc dọc đường
+    vd = -x4[2] * sn + x4[3] * c      # vận tốc ngang (dương sang trái)
+    lane = int(road.lane_index(d0))
+
+    def smooth(u):
+        return u**3 * (10 - 15 * u + 6 * u**2)
+
+    def path(d_target, T):
+        u = np.minimum(t / T, 1.0)
+        d = d0 + (d_target - d0) * smooth(u)
+        x, y, _ = road.to_xy(s0 + vs * t, d)
+        return np.stack([x, y], axis=1)
+
+    keep = path(float(road.lane_d(lane)), 2.0)
+    modes = [keep]
+    exists = [True]
+    for target in (lane + 1, lane - 1):  # trái (d dương hơn), phải
+        if 0 <= target < road.lanes:
+            modes.append(path(float(road.lane_d(target)), t_change))
+            exists.append(True)
+        else:
+            modes.append(keep.copy())
+            exists.append(False)
+
+    mu = np.array([0.0, v_lat, -v_lat])
+    like = np.exp(-0.5 * ((vd - mu) / sigma_vd) ** 2)
+    prob = np.asarray(prior, dtype=float) * like * np.asarray(exists, dtype=float)
+    total = prob.sum()
+    if total <= 0 or not np.isfinite(total):  # vd quá lệch: rơi về prior trên các làn tồn tại
+        prob = np.asarray(prior, dtype=float) * np.asarray(exists, dtype=float)
+        total = prob.sum()
+    return np.stack(modes), prob / total
     # END TODO 7
 
 
@@ -255,7 +494,14 @@ def brier_min_fde(modes, prob, gt) -> dict:
         ``brier_min_fde = min_fde + (1 − p_best)²``. Đổi xác suất thì brier đổi, minFDE không đổi.
     """
     # BEGIN TODO 7
-    raise NotImplementedError("TODO 7 chưa làm")
+    modes = np.asarray(modes, dtype=float)
+    prob = np.asarray(prob, dtype=float)
+    gt = np.asarray(gt, dtype=float)
+    fde = np.linalg.norm(modes[:, -1, :] - gt[-1], axis=1)
+    best = int(np.argmin(fde))
+    min_fde = float(fde[best])
+    return {"min_fde": min_fde, "best": best,
+            "brier_min_fde": float(min_fde + (1.0 - prob[best]) ** 2)}
     # END TODO 7
 
 
@@ -285,7 +531,82 @@ def diagnose(meas: dict, rows: dict) -> dict:
        ``score``; lấy giả thuyết điểm cao nhất.
     """
     # BEGIN TODO 8
-    raise NotImplementedError("TODO 8 chưa làm")
+    # Ngưỡng báo động giả chọn từ GLR trên seed tuning sạch (lag 0,10 s), thấp hơn lỗi thật nhỏ nhất (~475).
+    DROPOUT_GAP_S = 1.0
+    GLR_MIN_N = 20                     # số mẫu tối thiểu trước/sau onset ứng viên
+    GLR_BIAS_THR = 150.0
+    GLR_LAT_THR = 100.0
+
+    names = ("lidar", "radar", "camera")
+    cands = []
+
+    # 1. dropout: khoảng trống > 1 s giữa hai time stamp liên tiếp của một cảm biến.
+    t_all = np.asarray(meas.get("t", []), dtype=float)
+    s_all = np.asarray(meas.get("sensor", []), dtype=int)
+    for code in range(3):
+        ts = np.unique(t_all[s_all == code])
+        if len(ts) < 2:
+            continue
+        gaps = np.diff(ts)
+        big = np.nonzero(gaps > DROPOUT_GAP_S)[0]
+        if len(big):
+            cands.append({"sensor": names[code], "type": "dropout", "code": code,
+                          "onset": float(ts[big[0]]), "score": float(gaps.max() / DROPOUT_GAP_S),
+                          "estimate": None})
+
+    # 2. GLR bias / latency trên innovation leave-one-out, mọi onset ứng viên (tổng tích luỹ ngược).
+    for code, r in (rows or {}).items():
+        code = int(code)
+        t = np.asarray(r["t"], dtype=float)
+        if len(t) < 2 * GLR_MIN_N:
+            continue
+        nu = np.asarray(r["nu"], dtype=float)
+        sd = np.asarray(r["sd"], dtype=float)
+        g = np.asarray(r["g"], dtype=float)
+        nn = np.nan_to_num(nu / sd)
+        gn = np.nan_to_num(g / sd)
+        m = nn.shape[1]
+
+        rev = lambda a: np.cumsum(a[::-1], axis=0)[::-1]  # tổng từ i tới hết
+        S_nn = rev(nn)                                    # (n, m)
+        S_gnn = rev(np.sum(gn * nn, axis=1))              # (n,)
+        S_gg = rev(np.sum(gn * gn, axis=1))               # (n,)
+        cnt = len(t) - np.arange(len(t))
+
+        valid = (cnt >= GLR_MIN_N) & (np.arange(len(t)) >= GLR_MIN_N)
+        bias_stat = np.where(valid, np.sum(S_nn**2, axis=1) / cnt, -np.inf)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            tau = S_gnn / S_gg
+            lat_stat = S_gnn**2 / S_gg
+        lat_ok = valid & np.isfinite(tau) & (tau > 0.1) & (tau < 1.0)
+        lat_stat = np.where(lat_ok, lat_stat, -np.inf)
+
+        i_b = int(np.argmax(bias_stat))
+        if np.isfinite(bias_stat[i_b]):
+            tail = slice(i_b, None)
+            b = np.nanmean(nu[tail], axis=0)
+            scale = 1.0
+            if code != 0:  # range: thử mô hình nhân (range × scale) nếu khớp hơn mô hình cộng
+                zr = np.asarray(r["z_hat"], dtype=float)[tail, 0]
+                nr = nu[tail, 0]
+                k = np.sum(nr * zr) / max(np.sum(zr * zr), 1e-9)
+                if np.sum((nr - k * zr) ** 2) < np.sum((nr - b[0]) ** 2):
+                    scale, b[0] = 1.0 + k, 0.0
+            cands.append({"sensor": names[code], "type": "bias", "code": code,
+                          "onset": float(t[i_b]), "score": float(bias_stat[i_b] / GLR_BIAS_THR),
+                          "estimate": {"bias": np.pad(b, (0, 3 - m)), "scale": float(scale)}})
+
+        i_l = int(np.argmax(lat_stat))
+        if np.isfinite(lat_stat[i_l]):
+            cands.append({"sensor": names[code], "type": "latency", "code": code,
+                          "onset": float(t[i_l]), "score": float(lat_stat[i_l] / GLR_LAT_THR),
+                          "estimate": float(tau[i_l])})
+
+    cands = sorted((c for c in cands if c["score"] > 1.0), key=lambda c: -c["score"])
+    if not cands:
+        return {"sensor": None, "type": None, "onset": None, "score": 0, "code": None,
+                "estimate": None, "candidates": []}
+    return {**cands[0], "candidates": cands}
     # END TODO 8
 
 
@@ -300,7 +621,18 @@ def ci_fuse(xa, Pa, xb, Pb, n_grid: int = 101):
         ``(x, P, omega)``.
     """
     # BEGIN BONUS
-    raise NotImplementedError("BONUS chưa làm")
+    xa, xb = np.asarray(xa, float), np.asarray(xb, float)
+    Ia, Ib = np.linalg.inv(Pa), np.linalg.inv(Pb)
+    best = None
+    for w in np.linspace(0.0, 1.0, n_grid):
+        P = np.linalg.inv(w * Ia + (1.0 - w) * Ib)
+        P = (P + P.T) / 2
+        tr = float(np.trace(P))
+        if best is None or tr < best[0]:
+            best = (tr, w, P)
+    _, w, P = best
+    x = P @ (w * Ia @ xa + (1.0 - w) * Ib @ xb)
+    return x, P, float(w)
     # END BONUS
 
 
@@ -319,7 +651,18 @@ def oosm_reprocess(history: list, scan: tuple):
         ``tracker.update(sensor, t, z, ego)``.
     """
     # BEGIN BONUS
-    raise NotImplementedError("BONUS chưa làm")
+    t_new, sensor, z, ego = scan
+    if not history or t_new >= history[-1][0]:
+        raise ValueError("Phép đo không đến muộn: xử lý bình thường bằng predict/update")
+    # vị trí chèn: sau mọi mục có cùng time stamp (giữ thứ tự ổn định)
+    k = next(i for i, h in enumerate(history) if h[0] > t_new)
+    tracker = copy.deepcopy(history[k][4])  # trạng thái ngay trước mục k
+    new_history = list(history[:k])
+    for t, s, zz, eg in [(t_new, sensor, z, ego)] + [h[:4] for h in history[k:]]:
+        new_history.append((t, s, zz, eg, copy.deepcopy(tracker)))
+        tracker.predict(t)
+        tracker.update(s, t, zz, eg)
+    return tracker, new_history
     # END BONUS
 
 
@@ -335,5 +678,13 @@ def cusum(s, nu: float = 1.5, h: float = 4.5):
         ``(g (n,), alarm_index)``; ``alarm_index`` là ``None`` nếu không báo động.
     """
     # BEGIN BONUS
-    raise NotImplementedError("BONUS chưa làm")
+    s = np.asarray(s, dtype=float)
+    g = np.zeros(len(s))
+    alarm, acc = None, 0.0
+    for k, v in enumerate(s):
+        acc = max(0.0, acc + v - nu)
+        g[k] = acc
+        if alarm is None and acc > h:
+            alarm = k
+    return g, alarm
     # END BONUS
