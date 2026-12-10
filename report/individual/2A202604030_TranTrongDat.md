@@ -2,7 +2,7 @@
 
 - Họ tên: Trần Trọng Đạt, MSSV 2A202604030, mã lab CS09
 - Python 3.12.10. Số liệu lấy từ lần chạy all lúc 13:30–13:32 (commit gốc 4a4051f, solution sha bea00bb2feda). Commit trước reveal: 690e9e8 (13:32:11).
-- Verifier: <điền sau khi chạy python verify.py --mssv 2A202604030 --rerun>
+- Verifier: python verify.py --mssv 2A202604030 --rerun cho kết quả 60/60 mục PASS, gồm chạy lại A, B, C và diagnose khớp trong dung sai 0,0001.
 - Dữ liệu: src/av/results.json, src/av/results/A.csv, B.csv, C.csv, nhật ký src/av/results/runs.csv
 
 ## A · Lag và độ tươi
