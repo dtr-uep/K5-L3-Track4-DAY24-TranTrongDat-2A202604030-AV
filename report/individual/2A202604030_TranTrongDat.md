@@ -105,4 +105,4 @@ Giới hạn với dropout: số đo không sai mà chỉ bị thiếu, nên kh�
 2. Nhiễu radar trong mô phỏng là Gauss độc lập, cộng ít clutter. Radar thật có multipath, phản xạ giả và nhiễu phụ thuộc góc, nên ngưỡng GLR hiệu chỉnh trên mô phỏng sẽ báo động giả nhiều hơn khi chạy thực tế.
 3. Ngưỡng chẩn đoán chọn trên ít seed sạch. Khi radar lỗi, track của LiDAR cũng bị kéo lệch theo, nên điểm GLR của hai cảm biến này gần nhau. Ước lượng scale của camera bias không đáng tin vì phần lớn số đo lỗi đã bị gating loại.
 
-Lệnh chạy lại (trong src/av, bằng python của venv): python run_lab.py all --mssv 2A202604030, sau đó commit, rồi python run_lab.py reveal --mssv 2A202604030 và python verify.py --mssv 2A202604030 --rerun. Kết quả verifier: <điền sau>.
+Lệnh chạy lại (trong src/av, bằng python của venv): python run_lab.py all --mssv 2A202604030, sau đó commit, rồi python run_lab.py reveal --mssv 2A202604030 và python verify.py --mssv 2A202604030 --rerun. Kết quả verifier: 60/60 mục PASS.
